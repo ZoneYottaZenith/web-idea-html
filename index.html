@@ -57,24 +57,19 @@
   <div class="status" id="status">正在加载…</div>
 </main>
 <script>
-  const OWNER = "ZoneYottaZenith";
-  const REPO = "web-idea-html";
   const list = document.getElementById("list");
   const status = document.getElementById("status");
 
-  // 从仓库目录树里自动找出所有 HTML 文件，新增文件后无需改这个页面
-  fetch(`https://api.github.com/repos/${OWNER}/${REPO}/git/trees/main?recursive=1`)
+  // 清单由 .github/workflows/update-files.yml 在每次推送后自动生成
+  fetch("./files.json?t=" + Date.now())
     .then((res) => { if (!res.ok) throw new Error(res.status); return res.json(); })
-    .then((data) => {
-      const files = (data.tree || [])
-        .filter((item) => item.type === "blob" && /\.html?$/i.test(item.path) && item.path !== "index.html")
-        .sort((a, b) => a.path.localeCompare(b.path, "zh"));
+    .then((files) => {
       if (!files.length) { status.textContent = "还没有作品，先放一个吧。"; return; }
       status.remove();
-      for (const file of files) {
-        const url = file.path.split("/").map(encodeURIComponent).join("/");
-        const dir = file.path.includes("/") ? file.path.slice(0, file.path.lastIndexOf("/")) : "";
-        const name = file.path.slice(file.path.lastIndexOf("/") + 1).replace(/\.html?$/i, "");
+      for (const filePath of files) {
+        const url = filePath.split("/").map(encodeURIComponent).join("/");
+        const dir = filePath.includes("/") ? filePath.slice(0, filePath.lastIndexOf("/")) : "";
+        const name = filePath.slice(filePath.lastIndexOf("/") + 1).replace(/\.html?$/i, "");
         const li = document.createElement("li");
         const a = document.createElement("a");
         a.href = url;
