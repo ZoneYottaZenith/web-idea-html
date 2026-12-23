@@ -1,0 +1,1030 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="ORGANISM — 一个活在浏览器里的数字生命体。WebGL2 实时渲染，零依赖。">
+<title>ORGANISM // 活体标本 001</title>
+<style>
+  :root {
+    --ink: #e8f0f2;
+    --dim: #5d7a84;
+    --glow: #56e8d4;
+    --hot: #ff5c7a;
+    --mono: ui-monospace, "Cascadia Code", Consolas, "Courier New", monospace;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html { scrollbar-width: thin; scrollbar-color: #1c3a40 #04060a; }
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: #04060a; }
+  ::-webkit-scrollbar-thumb { background: #1c3a40; border-radius: 3px; }
+
+  body {
+    background: #04060a;
+    color: var(--ink);
+    font-family: "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+    overflow-x: hidden;
+    cursor: none;
+  }
+  @media (hover: none) { body { cursor: auto; } }
+
+  ::selection { background: rgba(86, 232, 212, 0.3); }
+
+  /* 滚动轨道：5 幕 × 120vh */
+  .scroll-space { height: 620vh; }
+
+  canvas#gl {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    display: block;
+    z-index: 1;
+  }
+
+  /* 氛围层 */
+  .bg-glow {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    background:
+      radial-gradient(ellipse 60% 45% at 68% 72%, rgba(15, 80, 90, 0.28), transparent 70%),
+      radial-gradient(ellipse 50% 40% at 25% 20%, rgba(50, 30, 90, 0.22), transparent 70%),
+      #04060a;
+  }
+  .vignette {
+    position: fixed;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+    background: radial-gradient(ellipse 105% 105% at 50% 50%, transparent 62%, rgba(0, 0, 0, 0.55) 100%);
+  }
+  .grain {
+    position: fixed;
+    inset: -50%;
+    z-index: 3;
+    pointer-events: none;
+    opacity: 0.05;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23n)'/%3E%3C/svg%3E");
+    animation: grain 0.9s steps(4) infinite;
+  }
+  @keyframes grain {
+    0% { transform: translate(0, 0); }
+    25% { transform: translate(-2%, 3%); }
+    50% { transform: translate(3%, -2%); }
+    75% { transform: translate(-3%, -3%); }
+    100% { transform: translate(2%, 2%); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .grain { animation: none; }
+  }
+
+  /* 页眉 */
+  header {
+    position: fixed;
+    top: 28px;
+    left: 32px;
+    z-index: 10;
+    pointer-events: none;
+    user-select: none;
+  }
+  header .mark {
+    font-weight: 900;
+    font-size: 15px;
+    letter-spacing: 0.55em;
+    color: var(--ink);
+  }
+  header .spec {
+    margin-top: 6px;
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.2em;
+    color: var(--dim);
+  }
+  header .spec em { font-style: normal; color: var(--glow); }
+
+  /* 幕间进度轨 */
+  .rail {
+    position: fixed;
+    right: 30px;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+  }
+  .rail .node {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    cursor: pointer;
+    background: none;
+    border: none;
+    padding: 2px;
+    font-family: var(--mono);
+  }
+  .rail .node .lbl {
+    font-size: 10px;
+    letter-spacing: 0.25em;
+    color: var(--dim);
+    opacity: 0;
+    transform: translateX(6px);
+    transition: opacity 0.3s, transform 0.3s;
+  }
+  .rail .node:hover .lbl, .rail .node.cur .lbl { opacity: 1; transform: none; }
+  .rail .node .dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: #234;
+    border: 1px solid #2d4a52;
+    transition: all 0.35s;
+    flex-shrink: 0;
+  }
+  .rail .node.cur .dot {
+    background: var(--glow);
+    border-color: var(--glow);
+    box-shadow: 0 0 12px rgba(86, 232, 212, 0.8);
+    transform: scale(1.35);
+  }
+
+  /* 五幕文字 */
+  .act {
+    position: fixed;
+    inset: 0;
+    z-index: 5;
+    display: flex;
+    padding: 0 8vw;
+    pointer-events: none;
+    opacity: 0;
+    user-select: none;
+  }
+  .act .cap { max-width: 620px; }
+  .act.center { align-items: center; justify-content: center; text-align: center; }
+  .act.center .cap { max-width: none; }
+  .act.left { align-items: center; }
+  .act.right { align-items: center; justify-content: flex-end; text-align: right; }
+  .act.bottom { align-items: flex-end; justify-content: center; text-align: center; padding-bottom: 16vh; }
+
+  .kicker {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.45em;
+    color: var(--glow);
+    margin-bottom: 22px;
+  }
+  .act h1, .act h2 {
+    font-weight: 900;
+    line-height: 1.18;
+    letter-spacing: 0.06em;
+    color: var(--ink);
+    text-shadow: 0 0 40px rgba(86, 232, 212, 0.25);
+  }
+  .act h1 { font-size: clamp(34px, 6.2vw, 74px); }
+  .act h2 { font-size: clamp(26px, 4.4vw, 52px); }
+  .act .sub {
+    margin-top: 20px;
+    font-size: clamp(14px, 1.5vw, 18px);
+    color: #9fb8bf;
+    letter-spacing: 0.12em;
+    line-height: 1.9;
+  }
+  .act .sub b { color: var(--ink); font-weight: 600; }
+
+  /* 逐字入场 */
+  .split .ch {
+    display: inline-block;
+    opacity: 0;
+    transform: translateY(0.6em) rotateX(50deg);
+    transition: opacity 0.7s cubic-bezier(0.2, 0.7, 0.2, 1), transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1);
+    transition-delay: calc(var(--i) * 55ms);
+  }
+  .act.on .split .ch { opacity: 1; transform: none; }
+  .act .kicker, .act .sub {
+    opacity: 0;
+    transform: translateY(14px);
+    transition: opacity 0.9s ease 0.35s, transform 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) 0.35s;
+  }
+  .act.on .kicker, .act.on .sub { opacity: 1; transform: none; }
+
+  /* 数据牌 */
+  .stats {
+    position: fixed;
+    left: 32px;
+    bottom: 26px;
+    z-index: 10;
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.18em;
+    color: var(--dim);
+    pointer-events: none;
+    user-select: none;
+  }
+  .stats em { font-style: normal; color: var(--glow); }
+  .stats .fps-hot { color: var(--hot); }
+
+  /* 声音开关 */
+  .sound-btn {
+    position: fixed;
+    right: 30px;
+    bottom: 26px;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: rgba(10, 20, 24, 0.6);
+    border: 1px solid #22414a;
+    color: var(--dim);
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.25em;
+    padding: 9px 16px;
+    border-radius: 999px;
+    cursor: none;
+    backdrop-filter: blur(6px);
+    transition: color 0.3s, border-color 0.3s, box-shadow 0.3s;
+  }
+  .sound-btn:hover { color: var(--ink); border-color: #3a6a75; }
+  .sound-btn.on { color: var(--glow); border-color: rgba(86, 232, 212, 0.5); box-shadow: 0 0 18px rgba(86, 232, 212, 0.15); }
+  .sound-btn .eq { display: flex; align-items: flex-end; gap: 2px; height: 10px; }
+  .sound-btn .eq i {
+    width: 2px;
+    background: currentColor;
+    height: 3px;
+  }
+  .sound-btn.on .eq i { animation: eq 0.7s ease-in-out infinite; }
+  .sound-btn.on .eq i:nth-child(2) { animation-delay: 0.15s; }
+  .sound-btn.on .eq i:nth-child(3) { animation-delay: 0.3s; }
+  .sound-btn.on .eq i:nth-child(4) { animation-delay: 0.45s; }
+  @keyframes eq {
+    0%, 100% { height: 3px; }
+    50% { height: 10px; }
+  }
+
+  /* 点击涟漪 */
+  .ripple {
+    position: fixed;
+    z-index: 8;
+    border: 1px solid rgba(86, 232, 212, 0.85);
+    border-radius: 50%;
+    pointer-events: none;
+    transform: translate(-50%, -50%);
+    animation: rip 0.85s cubic-bezier(0.15, 0.6, 0.3, 1) forwards;
+  }
+  @keyframes rip {
+    from { width: 10px; height: 10px; opacity: 0.95; }
+    to { width: 220px; height: 220px; opacity: 0; }
+  }
+
+  /* 自定义光标 */
+  .cursor-dot, .cursor-ring {
+    position: fixed;
+    top: 0; left: 0;
+    z-index: 20;
+    pointer-events: none;
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    will-change: transform;
+  }
+  .cursor-dot {
+    width: 6px; height: 6px;
+    background: var(--glow);
+    box-shadow: 0 0 10px rgba(86, 232, 212, 0.9);
+  }
+  .cursor-ring {
+    width: 34px; height: 34px;
+    border: 1px solid rgba(86, 232, 212, 0.45);
+    transition: width 0.25s, height 0.25s, border-color 0.25s, background 0.25s;
+  }
+  .cursor-ring.hot {
+    width: 52px; height: 52px;
+    border-color: rgba(86, 232, 212, 0.9);
+    background: rgba(86, 232, 212, 0.07);
+  }
+  .cursor-ring.grab { width: 20px; height: 20px; border-color: var(--hot); }
+  @media (hover: none) {
+    .cursor-dot, .cursor-ring { display: none; }
+    .sound-btn, .rail .node { cursor: pointer; }
+  }
+
+  /* WebGL 不可用 */
+  .fallback {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    background: #04060a;
+    padding: 40px;
+  }
+  .fallback.show { display: flex; }
+  .fallback h1 { font-size: 22px; margin-bottom: 12px; }
+  .fallback p { color: var(--dim); font-size: 14px; line-height: 1.8; }
+
+  @media (max-width: 700px) {
+    header { left: 20px; top: 20px; }
+    .rail { right: 16px; }
+    .stats { left: 20px; bottom: 20px; max-width: 55vw; }
+    .sound-btn { right: 16px; bottom: 20px; }
+    .act { padding: 0 7vw; }
+  }
+</style>
+</head>
+<body>
+
+<div class="scroll-space" aria-hidden="true"></div>
+<div class="bg-glow" aria-hidden="true"></div>
+<canvas id="gl" aria-hidden="true"></canvas>
+<div class="vignette" aria-hidden="true"></div>
+<div class="grain" aria-hidden="true"></div>
+
+<header>
+  <div class="mark">ORGANISM</div>
+  <div class="spec">活体标本 · SPECIMEN <em>001</em> · WEBGL2</div>
+</header>
+
+<nav class="rail" aria-label="章节导航">
+  <button class="node" data-act="0" data-hover><span class="lbl">Ⅰ 诞生</span><span class="dot"></span></button>
+  <button class="node" data-act="1" data-hover><span class="lbl">Ⅱ 脉动</span><span class="dot"></span></button>
+  <button class="node" data-act="2" data-hover><span class="lbl">Ⅲ 神经</span><span class="dot"></span></button>
+  <button class="node" data-act="3" data-hover><span class="lbl">Ⅳ 觉醒</span><span class="dot"></span></button>
+  <button class="node" data-act="4" data-hover><span class="lbl">Ⅴ 共生</span><span class="dot"></span></button>
+</nav>
+
+<main>
+  <section class="act left" id="act0">
+    <div class="cap">
+      <div class="kicker">第Ⅰ幕 · 诞生 / GENESIS</div>
+      <h2 class="split">在噪声深处</h2>
+      <p class="sub">十万粒子正在聚合。某种东西，<b>正在苏醒</b>。往下滚动，喂养它。</p>
+    </div>
+  </section>
+
+  <section class="act right" id="act1">
+    <div class="cap">
+      <div class="kicker">第Ⅱ幕 · 脉动 / PULSE</div>
+      <h1 class="split">它有心跳</h1>
+      <p class="sub">每分钟 <b>72</b> 次，已经跳了 <b>四亿年</b>。靠近一点——它闻得到你的光标。</p>
+    </div>
+  </section>
+
+  <section class="act left" id="act2">
+    <div class="cap">
+      <div class="kicker">第Ⅲ幕 · 神经 / NEURAL</div>
+      <h2 class="split">十万个神经元</h2>
+      <p class="sub">在你的指尖放电。每一次划过，都是一次<b>突触风暴</b>。</p>
+    </div>
+  </section>
+
+  <section class="act bottom" id="act3">
+    <div class="cap">
+      <div class="kicker">第Ⅳ幕 · 觉醒 / AWAKENING</div>
+      <p class="sub">它用 <b>130,000</b> 个细胞，拼出了自己的名字。</p>
+    </div>
+  </section>
+
+  <section class="act center" id="act4">
+    <div class="cap">
+      <div class="kicker">第Ⅴ幕 · 共生 / SYMBIOSIS</div>
+      <h2 class="split">它记住你了</h2>
+      <p class="sub"><b>点击</b>，跟它打个招呼。它会回答的。</p>
+    </div>
+  </section>
+</main>
+
+<div class="stats" id="stats">初始化中…</div>
+
+<button class="sound-btn" id="soundBtn" data-hover aria-pressed="false">
+  <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+  <span id="soundLabel">声音 · 关</span>
+</button>
+
+<div class="cursor-ring" id="cursorRing" aria-hidden="true"></div>
+<div class="cursor-dot" id="cursorDot" aria-hidden="true"></div>
+
+<div class="fallback" id="fallback">
+  <div>
+    <h1>这只生物无法在此诞生</h1>
+    <p>你的浏览器不支持 WebGL2。<br>请使用最新版 Chrome / Edge / Firefox 访问。</p>
+  </div>
+</div>
+
+<noscript>
+  <div class="fallback show"><div><h1>需要 JavaScript</h1><p>这只生物由代码构成，没有 JS 它就是一具尸体。</p></div></div>
+</noscript>
+
+<script>
+'use strict';
+
+const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const TOUCH = matchMedia('(hover: none)').matches;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+
+/* ============ WebGL 初始化 ============ */
+const canvas = document.getElementById('gl');
+const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
+
+if (!gl) {
+  document.getElementById('fallback').classList.add('show');
+  throw new Error('no webgl2');
+}
+
+const VERT = `#version 300 es
+precision highp float;
+
+in vec3 aChaos;
+in vec3 aOrganism;
+in vec3 aNeural;
+in vec3 aText;
+in vec4 aSeed;
+
+uniform mat4 uProj;
+uniform mat4 uView;
+uniform float uTime;
+uniform vec4 uW;
+uniform float uPulse;
+uniform vec3 uMouse;
+uniform float uMouseF;
+uniform vec4 uShock;
+uniform vec2 uGaze;
+uniform float uNoiseAmp;
+uniform float uEnergy;
+uniform float uPointScale;
+
+out vec3 vColor;
+out float vAlpha;
+
+vec3 flow(vec3 p, float t) {
+  return vec3(
+    sin(p.y * 1.7 + t * 0.80) + cos(p.z * 2.3 - t * 0.60),
+    sin(p.z * 1.9 - t * 0.70) + cos(p.x * 2.1 + t * 0.50),
+    sin(p.x * 2.3 + t * 0.60) + cos(p.y * 1.4 - t * 0.80)
+  );
+}
+
+mat3 rotXY(float ax, float ay) {
+  float cx = cos(ax), sx = sin(ax), cy = cos(ay), sy = sin(ay);
+  mat3 rx = mat3(1.0, 0.0, 0.0, 0.0, cx, sx, 0.0, -sx, cx);
+  mat3 ry = mat3(cy, 0.0, -sy, 0.0, 1.0, 0.0, sy, 0.0, cy);
+  return ry * rx;
+}
+
+void main() {
+  float t = uTime;
+
+  // 有机体：呼吸 + 心跳鼓胀的球
+  vec3 dir = normalize(aOrganism);
+  float wob = sin(dir.x * 4.0 + t * 0.9) * sin(dir.y * 3.0 - t * 0.7) * sin(dir.z * 5.0 + t * 0.5);
+  float r = 1.55 * (1.0 + 0.20 * uPulse + 0.13 * wob);
+  vec3 org = dir * r * mix(0.55, 1.0, aSeed.w);
+
+  vec3 p = aChaos * uW.x + org * uW.y + aNeural * uW.z + aText * uW.w;
+
+  // 伪卷曲噪声流体位移；文字形态收紧避免糊掉
+  float nAmp = uNoiseAmp * mix(1.0, 0.20, uW.w);
+  p += flow(p, t) * (0.045 + 0.05 * aSeed.z) * nAmp * (1.0 + uEnergy * 1.6);
+
+  // 光标引力 + 涡旋搅动
+  vec3 dm = p - uMouse;
+  float d2 = dot(dm, dm);
+  float mf = uMouseF * exp(-d2 * 1.6);
+  vec3 dn = normalize(dm + vec3(1e-4));
+  p -= dn * mf;
+  p += cross(dn, vec3(0.0, 0.0, 1.0)) * mf * 0.7;
+
+  // 点击冲击波：环形波前扫过
+  if (uShock.w >= 0.0) {
+    vec3 ds = p - uShock.xyz;
+    float l = length(ds) + 1e-4;
+    float front = uShock.w * 3.2;
+    float band = exp(-pow((l - front) * 2.6, 2.0)) * exp(-uShock.w * 1.3) * 0.45;
+    p += (ds / l) * band;
+  }
+
+  // 神经形态：沿结构的游走脉冲亮斑
+  float np = sin(aSeed.x * 43.0 - t * 2.6) * 0.5 + 0.5;
+  float blip = pow(smoothstep(0.92, 1.0, np), 2.0) * uW.z;
+
+  vec4 mv = uView * vec4(rotXY(uGaze.y * 0.22 + sin(t * 0.1) * 0.08, uGaze.x * 0.3 + t * 0.05) * p, 1.0);
+  gl_Position = uProj * mv;
+
+  float depthFade = clamp(1.6 / (-mv.z), 0.4, 1.4);
+
+  vec3 cChaos = vec3(1.0, 0.32, 0.12) * 0.55;
+  vec3 cOrg = mix(vec3(0.05, 0.85, 0.75), vec3(0.2, 0.45, 1.0), aSeed.y) + vec3(1.0, 0.25, 0.45) * uPulse * uW.y * 0.55;
+  vec3 cNeu = vec3(0.35, 0.5, 1.0) + vec3(0.75, 1.0, 1.0) * blip * 2.0;
+  vec3 cText = vec3(1.0, 0.72, 0.22);
+  vec3 col = cChaos * uW.x + cOrg * uW.y + cNeu * uW.z + cText * uW.w;
+  col = mix(col, vec3(1.0), uEnergy * 0.3 * aSeed.z);
+  vColor = col * depthFade;
+
+  vAlpha = (0.20 + 0.25 * aSeed.z) * (0.75 + 0.5 * uPulse * uW.y);
+
+  float sz = (0.006 + 0.011 * aSeed.z) * (1.0 + uPulse * 0.7 * uW.y + blip * 2.5 + mf * 1.2);
+  gl_PointSize = clamp(sz * uPointScale / -mv.z, 1.0, 40.0);
+}`;
+
+const FRAG = `#version 300 es
+precision mediump float;
+in vec3 vColor;
+in float vAlpha;
+out vec4 outColor;
+void main() {
+  vec2 uv = gl_PointCoord - 0.5;
+  float d = length(uv) * 2.0;
+  float a = pow(max(0.0, 1.0 - d), 2.0);
+  outColor = vec4(vColor * (a * vAlpha), 1.0);
+}`;
+
+function compile(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+const prog = gl.createProgram();
+gl.attachShader(prog, compile(gl.VERTEX_SHADER, VERT));
+gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FRAG));
+gl.linkProgram(prog);
+if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+gl.useProgram(prog);
+
+const U = {};
+['uProj', 'uView', 'uTime', 'uW', 'uPulse', 'uMouse', 'uMouseF', 'uShock', 'uGaze', 'uNoiseAmp', 'uEnergy', 'uPointScale']
+  .forEach(n => U[n] = gl.getUniformLocation(prog, n));
+
+/* ============ 形态生成 ============ */
+const isSmall = innerWidth < 700;
+const COUNT = RM ? 26000 : (isSmall ? 60000 : 130000);
+
+function buf(data, locName) {
+  const loc = gl.getAttribLocation(prog, locName);
+  const b = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, b);
+  gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(loc);
+  gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 0, 0);
+}
+function buf4(data, locName) {
+  const loc = gl.getAttribLocation(prog, locName);
+  const b = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, b);
+  gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(loc);
+  gl.vertexAttribPointer(loc, 4, gl.FLOAT, false, 0, 0);
+}
+
+function randDir() {
+  const z = Math.random() * 2 - 1;
+  const a = Math.random() * Math.PI * 2;
+  const r = Math.sqrt(1 - z * z);
+  return [Math.cos(a) * r, Math.sin(a) * r, z];
+}
+
+// 混沌星云：大片稀疏的余烬
+const chaos = new Float32Array(COUNT * 3);
+for (let i = 0; i < COUNT; i++) {
+  const d = randDir();
+  const r = 1.1 + Math.pow(Math.random(), 1.6) * 4.5;
+  chaos[i * 3] = d[0] * r; chaos[i * 3 + 1] = d[1] * r * 0.8; chaos[i * 3 + 2] = d[2] * r;
+}
+buf(chaos, 'aChaos');
+
+// 有机体：单位球方向，半径和内心深度留给着色器
+const organism = new Float32Array(COUNT * 3);
+for (let i = 0; i < COUNT; i++) {
+  const d = randDir();
+  organism[i * 3] = d[0]; organism[i * 3 + 1] = d[1]; organism[i * 3 + 2] = d[2];
+}
+buf(organism, 'aOrganism');
+
+// 神经网络：随机游走长出树突
+const neural = new Float32Array(COUNT * 3);
+{
+  const segs = [];
+  for (let b = 0; b < 300; b++) {
+    let x = (Math.random() - 0.5) * 0.9, y = (Math.random() - 0.5) * 0.9, z = (Math.random() - 0.5) * 0.9;
+    let dx = Math.random() - 0.5, dy = Math.random() - 0.5, dz = Math.random() - 0.5;
+    const steps = 24 + (Math.random() * 46 | 0);
+    for (let s = 0; s < steps; s++) {
+      const il = 1 / (Math.hypot(x, y, z) + 0.01);
+      dx += x * il * 0.07 + (Math.random() - 0.5) * 0.55;
+      dy += y * il * 0.07 + (Math.random() - 0.5) * 0.55;
+      dz += z * il * 0.07 + (Math.random() - 0.5) * 0.55;
+      const dl = 1 / (Math.hypot(dx, dy, dz) + 1e-6);
+      dx *= dl; dy *= dl; dz *= dl;
+      const st = 0.05 + Math.random() * 0.07;
+      const nx = x + dx * st, ny = y + dy * st, nz = z + dz * st;
+      segs.push(x, y, z, nx, ny, nz);
+      x = nx; y = ny; z = nz;
+    }
+  }
+  const segCount = segs.length / 6;
+  for (let i = 0; i < COUNT; i++) {
+    const j = (Math.random() * segCount | 0) * 6;
+    const tt = Math.random();
+    neural[i * 3]     = segs[j]     * (1 - tt) + segs[j + 3] * tt + (Math.random() - 0.5) * 0.02;
+    neural[i * 3 + 1] = segs[j + 1] * (1 - tt) + segs[j + 4] * tt + (Math.random() - 0.5) * 0.02;
+    neural[i * 3 + 2] = segs[j + 2] * (1 - tt) + segs[j + 5] * tt + (Math.random() - 0.5) * 0.02;
+  }
+}
+buf(neural, 'aNeural');
+
+// 觉醒：离屏 canvas 采样 "ALIVE" 字形
+const textPts = new Float32Array(COUNT * 3);
+{
+  const cw = 1024, ch = 280;
+  const c = document.createElement('canvas');
+  c.width = cw; c.height = ch;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.fillStyle = '#fff';
+  g.font = '900 185px "Segoe UI", Arial, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText('ALIVE', cw / 2, ch / 2 + 10);
+  const data = g.getImageData(0, 0, cw, ch).data;
+  const pts = [];
+  for (let y = 0; y < ch; y += 2)
+    for (let x = 0; x < cw; x += 2)
+      if (data[(y * cw + x) * 4 + 3] > 110) pts.push(x, y);
+  const s = 5.2 / cw;
+  const pn = pts.length / 2;
+  for (let i = 0; i < COUNT; i++) {
+    const k = (Math.random() * pn | 0) * 2;
+    textPts[i * 3]     = (pts[k] - cw / 2) * s + (Math.random() - 0.5) * 0.012;
+    textPts[i * 3 + 1] = -(pts[k + 1] - ch / 2) * s + (Math.random() - 0.5) * 0.012;
+    textPts[i * 3 + 2] = (Math.random() - 0.5) * 0.3;
+  }
+}
+buf(textPts, 'aText');
+
+// 种子
+const seeds = new Float32Array(COUNT * 4);
+for (let i = 0; i < COUNT * 4; i++) seeds[i] = Math.random();
+buf4(seeds, 'aSeed');
+
+/* ============ 相机 ============ */
+const CAM_Z = 6;
+const FOV = 42 * Math.PI / 180;
+
+function perspective(fov, aspect, near, far) {
+  const f = 1 / Math.tan(fov / 2), nf = 1 / (near - far);
+  return new Float32Array([
+    f / aspect, 0, 0, 0,
+    0, f, 0, 0,
+    0, 0, (far + near) * nf, -1,
+    0, 0, 2 * far * near * nf, 0
+  ]);
+}
+let proj = perspective(FOV, innerWidth / innerHeight, 0.1, 100);
+gl.uniformMatrix4fv(U.uView, false, new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -CAM_Z, 1]));
+
+function resize() {
+  const dpr = Math.min(devicePixelRatio || 1, 1.75);
+  canvas.width = innerWidth * dpr;
+  canvas.height = innerHeight * dpr;
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  proj = perspective(FOV, innerWidth / innerHeight, 0.1, 100);
+  gl.uniformMatrix4fv(U.uProj, false, proj);
+  gl.uniform1f(U.uPointScale, proj[5] * canvas.height * 0.5);
+}
+addEventListener('resize', resize);
+resize();
+
+gl.enable(gl.BLEND);
+gl.blendFunc(gl.ONE, gl.ONE);
+gl.clearColor(0.012, 0.02, 0.035, 1);
+
+/* ============ 幕间时间轴 ============ */
+const KEYS = [
+  { p: 0.00, w: [1, 0, 0, 0] },
+  { p: 0.09, w: [0.55, 0.45, 0, 0] },
+  { p: 0.17, w: [0, 1, 0, 0] },
+  { p: 0.36, w: [0, 1, 0, 0] },
+  { p: 0.46, w: [0, 0, 1, 0] },
+  { p: 0.60, w: [0, 0, 1, 0] },
+  { p: 0.69, w: [0, 0, 0, 1] },
+  { p: 0.83, w: [0, 0, 0, 1] },
+  { p: 0.93, w: [0, 1, 0, 0] },
+  { p: 1.00, w: [0, 1, 0, 0] },
+];
+function sceneWeights(p, out) {
+  for (let i = 0; i < KEYS.length - 1; i++) {
+    const a = KEYS[i], b = KEYS[i + 1];
+    if (p >= a.p && p <= b.p) {
+      const t = sstep(0, 1, (p - a.p) / (b.p - a.p || 1));
+      for (let k = 0; k < 4; k++) out[k] = lerp(a.w[k], b.w[k], t);
+      return;
+    }
+  }
+  out[0] = KEYS[KEYS.length - 1].w[0]; out[1] = KEYS[KEYS.length - 1].w[1];
+  out[2] = KEYS[KEYS.length - 1].w[2]; out[3] = KEYS[KEYS.length - 1].w[3];
+}
+
+const ACTS = [
+  { el: document.getElementById('act0'), a: 0.00, b: 0.15 },
+  { el: document.getElementById('act1'), a: 0.21, b: 0.34 },
+  { el: document.getElementById('act2'), a: 0.45, b: 0.58 },
+  { el: document.getElementById('act3'), a: 0.71, b: 0.82 },
+  { el: document.getElementById('act4'), a: 0.92, b: 1.02 },
+];
+const ACT_BOUNDS = [0.16, 0.41, 0.66, 0.88];
+function actIndex(p) {
+  for (let i = 0; i < ACT_BOUNDS.length; i++) if (p < ACT_BOUNDS[i]) return i;
+  return 4;
+}
+
+// 逐字拆分标题
+document.querySelectorAll('.split').forEach(el => {
+  el.innerHTML = [...el.textContent].map((ch, i) =>
+    `<span class="ch" style="--i:${i}">${ch === ' ' ? '&nbsp;' : ch}</span>`).join('');
+});
+
+const railNodes = [...document.querySelectorAll('.rail .node')];
+railNodes.forEach(n => n.addEventListener('click', () => {
+  const act = ACTS[+n.dataset.act];
+  const mid = (act.a + act.b) / 2;
+  const max = document.documentElement.scrollHeight - innerHeight;
+  scrollTo({ top: mid * max, behavior: RM ? 'auto' : 'smooth' });
+}));
+
+/* ============ 交互状态 ============ */
+const mouse = { x: innerWidth / 2, y: innerHeight / 2, nx: 0, ny: 0, wx: 0, wy: 0, active: false, speed: 0 };
+const gaze = { x: 0, y: 0 };
+let shock = { x: 0, y: 0, z: 0, age: -1 };
+let energy = 0;
+let scrollP = 0, displayP = 0, lastScrollY = scrollY;
+let audioScene = 0;
+
+function updateMouseWorld() {
+  mouse.nx = (mouse.x / innerWidth) * 2 - 1;
+  mouse.ny = -((mouse.y / innerHeight) * 2 - 1);
+  const halfH = Math.tan(FOV / 2) * CAM_Z;
+  mouse.wx = mouse.nx * halfH * (innerWidth / innerHeight);
+  mouse.wy = mouse.ny * halfH;
+}
+addEventListener('pointermove', e => {
+  const dx = e.clientX - mouse.x, dy = e.clientY - mouse.y;
+  mouse.speed = Math.min(1, Math.hypot(dx, dy) / 40);
+  mouse.x = e.clientX; mouse.y = e.clientY;
+  mouse.active = true;
+  updateMouseWorld();
+}, { passive: true });
+addEventListener('pointerleave', () => mouse.active = false);
+
+function fireShock(cx, cy) {
+  shock = { x: mouse.wx, y: mouse.wy, z: 0, age: 0 };
+  energy = 1;
+  // DOM 涟漪
+  const r = document.createElement('div');
+  r.className = 'ripple';
+  r.style.left = cx + 'px';
+  r.style.top = cy + 'px';
+  document.body.appendChild(r);
+  r.addEventListener('animationend', () => r.remove());
+  Snd.boom();
+}
+addEventListener('pointerdown', e => {
+  if (e.target.closest('button, a, .rail')) return;
+  fireShock(e.clientX, e.clientY);
+}, { passive: true });
+
+// 触屏：滑动也喂给粒子
+addEventListener('touchmove', e => {
+  const t = e.touches[0];
+  mouse.x = t.clientX; mouse.y = t.clientY;
+  mouse.active = true;
+  updateMouseWorld();
+}, { passive: true });
+
+/* ============ 自适应音效 ============ */
+const Snd = {
+  ctx: null, master: null, filter: null, on: false,
+  roots: [55, 55, 65.41, 73.42, 49],
+  init() {
+    if (this.ctx) return;
+    const C = new (window.AudioContext || window.webkitAudioContext)();
+    this.ctx = C;
+    this.master = C.createGain();
+    this.master.gain.value = 0;
+    this.master.connect(C.destination);
+    this.filter = C.createBiquadFilter();
+    this.filter.type = 'lowpass';
+    this.filter.frequency.value = 600;
+    this.filter.Q.value = 0.9;
+    this.filter.connect(this.master);
+    const osc = (f, type, g) => {
+      const o = C.createOscillator(), gn = C.createGain();
+      o.type = type; o.frequency.value = f; gn.gain.value = g;
+      o.connect(gn); gn.connect(this.filter); o.start();
+      return o;
+    };
+    this.o1 = osc(55, 'sine', 0.5);
+    this.o2 = osc(55 * 1.502, 'triangle', 0.2);
+    this.o3 = osc(27.5, 'sine', 0.45);
+    const lfo = C.createOscillator(), lg = C.createGain();
+    lfo.frequency.value = 0.07; lg.gain.value = 130;
+    lfo.connect(lg); lg.connect(this.filter.frequency); lfo.start();
+    const nb = C.createBuffer(1, C.sampleRate, C.sampleRate);
+    const d = nb.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    this.noise = nb;
+  },
+  setOn(v) {
+    this.init();
+    this.on = v;
+    this.ctx.resume();
+    this.master.gain.setTargetAtTime(v ? 0.4 : 0, this.ctx.currentTime, 0.4);
+  },
+  setScene(i) {
+    if (!this.ctx) return;
+    const f = this.roots[i] || 55, t = this.ctx.currentTime;
+    this.o1.frequency.setTargetAtTime(f, t, 0.8);
+    this.o2.frequency.setTargetAtTime(f * 1.502, t, 0.8);
+    this.o3.frequency.setTargetAtTime(f / 2, t, 0.8);
+  },
+  setEnergy(e) {
+    if (!this.ctx || !this.on) return;
+    this.filter.frequency.setTargetAtTime(480 + e * 2600, this.ctx.currentTime, 0.15);
+  },
+  boom() {
+    if (!this.ctx || !this.on) return;
+    const C = this.ctx, t = C.currentTime;
+    const src = C.createBufferSource(); src.buffer = this.noise;
+    const bp = C.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.2;
+    bp.frequency.setValueAtTime(900, t);
+    bp.frequency.exponentialRampToValueAtTime(120, t + 0.5);
+    const g = C.createGain();
+    g.gain.setValueAtTime(0.5, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.6);
+    src.connect(bp); bp.connect(g); g.connect(this.master);
+    src.start(t); src.stop(t + 0.65);
+    const o = C.createOscillator();
+    o.frequency.setValueAtTime(300, t);
+    o.frequency.exponentialRampToValueAtTime(46, t + 0.4);
+    const og = C.createGain();
+    og.gain.setValueAtTime(0.35, t);
+    og.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
+    o.connect(og); og.connect(this.master);
+    o.start(t); o.stop(t + 0.5);
+  },
+  thump() {
+    if (!this.ctx || !this.on) return;
+    const C = this.ctx, t = C.currentTime;
+    const o = C.createOscillator();
+    o.frequency.setValueAtTime(58, t);
+    o.frequency.exponentialRampToValueAtTime(34, t + 0.25);
+    const g = C.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.55, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+    o.connect(g); g.connect(this.master);
+    o.start(t); o.stop(t + 0.55);
+  }
+};
+
+const soundBtn = document.getElementById('soundBtn');
+const soundLabel = document.getElementById('soundLabel');
+soundBtn.addEventListener('click', () => {
+  const v = !Snd.on;
+  Snd.setOn(v);
+  soundBtn.classList.toggle('on', v);
+  soundBtn.setAttribute('aria-pressed', String(v));
+  soundLabel.textContent = v ? '声音 · 开' : '声音 · 关';
+});
+
+/* ============ 自定义光标 ============ */
+const dot = document.getElementById('cursorDot');
+const ring = document.getElementById('cursorRing');
+let rx = mouse.x, ry = mouse.y;
+document.querySelectorAll('[data-hover]').forEach(el => {
+  el.addEventListener('pointerenter', () => ring.classList.add('hot'));
+  el.addEventListener('pointerleave', () => ring.classList.remove('hot'));
+});
+addEventListener('pointerdown', () => ring.classList.add('grab'));
+addEventListener('pointerup', () => ring.classList.remove('grab'));
+
+/* ============ 主循环 ============ */
+gl.uniform1f(U.uNoiseAmp, RM ? 0.25 : 1);
+let activeCount = COUNT;
+let slowFrames = 0;
+let lastT = performance.now();
+let fpsFrames = 0, fpsTime = 0, fpsShow = 0;
+let prevPulseOn = false;
+let paused = false;
+const statsEl = document.getElementById('stats');
+const w4 = new Float32Array(4);
+
+document.addEventListener('visibilitychange', () => {
+  paused = document.hidden;
+  if (!paused) { lastT = performance.now(); requestAnimationFrame(frame); }
+});
+
+function frame(now) {
+  if (paused) return;
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, (now - lastT) / 1000);
+  lastT = now;
+  const t = now / 1000;
+
+  // 滚动进度（带惯性）
+  const max = document.documentElement.scrollHeight - innerHeight;
+  scrollP = max > 0 ? clamp(scrollY / max, 0, 1) : 0;
+  const k = RM ? 1 : 1 - Math.pow(0.001, dt);
+  const prevDisplay = displayP;
+  displayP += (scrollP - displayP) * k;
+  const scrollVel = Math.abs(displayP - prevDisplay) / Math.max(dt, 1e-4);
+
+  // 能量：滚动 + 光标速度喂进去，指数衰减
+  energy = clamp(energy + scrollVel * 0.012 + mouse.speed * 0.02, 0, 1);
+  energy *= Math.exp(-dt * 1.4);
+  mouse.speed *= Math.exp(-dt * 6);
+
+  sceneWeights(displayP, w4);
+  const ai = actIndex(displayP);
+  if (ai !== audioScene) {
+    audioScene = ai;
+    Snd.setScene(ai);
+  }
+
+  // 心跳：72 bpm 双峰
+  const bpm = 72 / 60;
+  const ph = (t * bpm) % 1;
+  const pulse = Math.max(
+    Math.exp(-ph * 10),
+    0.55 * Math.exp(-Math.pow((ph - 0.24) * 12, 2))
+  ) * w4[1];
+  const pulseOn = pulse > 0.35;
+  if (pulseOn && !prevPulseOn) Snd.thump();
+  prevPulseOn = pulseOn;
+
+  // 注视： organism 慢慢转向光标
+  gaze.x = lerp(gaze.x, mouse.active ? mouse.nx : 0, dt * 2);
+  gaze.y = lerp(gaze.y, mouse.active ? mouse.ny : 0, dt * 2);
+
+  // 光标本体
+  if (!TOUCH) {
+    dot.style.transform = `translate(${mouse.x - 3}px, ${mouse.y - 3}px)`;
+    rx = lerp(rx, mouse.x, 1 - Math.pow(0.0001, dt));
+    ry = lerp(ry, mouse.y, 1 - Math.pow(0.0001, dt));
+    ring.style.transform = `translate(${rx}px, ${ry}px) translate(-50%,-50%)`;
+  }
+
+  // 冲击波推进
+  if (shock.age >= 0) {
+    shock.age += dt;
+    if (shock.age > 2.2) shock.age = -1;
+  }
+
+  // 幕文字显隐
+  for (const a of ACTS) {
+    const o = sstep(a.a, a.a + 0.045, displayP) * (1 - sstep(a.b - 0.045, a.b, displayP));
+    a.el.style.opacity = o.toFixed(3);
+    a.el.style.visibility = o > 0.01 ? 'visible' : 'hidden';
+    a.el.style.transform = `translateY(${(1 - o) * 24}px)`;
+    a.el.classList.toggle('on', o > 0.5);
+  }
+  railNodes.forEach((n, i) => n.classList.toggle('cur', i === ai));
+
+  Snd.setEnergy(energy);
+
+  // 渲染
+  gl.uniform1f(U.uTime, t);
+  gl.uniform4f(U.uW, w4[0], w4[1], w4[2], w4[3]);
+  gl.uniform1f(U.uPulse, pulse);
+  gl.uniform3f(U.uMouse, mouse.wx, mouse.wy, 0);
+  gl.uniform1f(U.uMouseF, mouse.active ? 0.38 * (1 + energy) : 0);
+  gl.uniform4f(U.uShock, shock.x, shock.y, shock.z, shock.age);
+  gl.uniform2f(U.uGaze, gaze.x, gaze.y);
+  gl.uniform1f(U.uEnergy, energy);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.drawArrays(gl.POINTS, 0, activeCount);
+
+  // 帧率统计 + 自适应降载
+  fpsFrames++; fpsTime += dt;
+  if (fpsTime >= 0.5) {
+    fpsShow = Math.round(fpsFrames / fpsTime);
+    fpsFrames = 0; fpsTime = 0;
+    statsEl.innerHTML =
+      `${activeCount.toLocaleString()} PARTICLES · <em>${fpsShow} FPS</em> · 0 DEPS` +
+      (energy > 0.55 ? ' · <span class="fps-hot">AGITATED</span>' : '');
+  }
+  if (fpsShow > 0 && fpsShow < 42) {
+    if (++slowFrames >= 4 && activeCount > 30000) {
+      activeCount = Math.max(30000, activeCount * 0.8 | 0);
+      slowFrames = 0;
+    }
+  } else slowFrames = 0;
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

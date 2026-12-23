@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Text Wave — Originkit Replica</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--bg:#000;--panel-bg:rgba(18,18,20,0.72);--border:rgba(255,255,255,0.08)}
+body{font-family:'Inter',system-ui,sans-serif;background:#000;color:#fff;overflow:hidden;height:100vh;height:100dvh}
+@property --t { syntax:"<integer>"; initial-value:0; inherits:true }
+@property --speed-factor { syntax:"<number>"; initial-value:1; inherits:true }
+
+/* 舞台 */
+#stage{position:relative;width:100%;height:100vh;height:100dvh;overflow:hidden;background:#000}
+#main{position:relative;width:fit-content;height:fit-content;margin:0 auto;top:50%;left:50%;transform:translate(-50%,-50%);pointer-events:none;--t:0;--speed-factor:2.44}
+.cell{
+  position:absolute;
+  --offset-x:calc(var(--x) - 0.5);
+  --abs-x:calc(max(var(--offset-x), -1 * var(--offset-x)));
+  --offset-y:calc(var(--y) - 0.5);
+  --abs-y:calc(max(var(--offset-y), -1 * var(--offset-y)));
+  will-change:transform,opacity,color;
+  --l:calc(sin(var(--abs-x) / cos(sin(var(--abs-y) * 2 + 60) * 2.5) * 3 - (var(--t) * var(--speed-factor)) / 350));
+  color:var(--base-color);
+  opacity:max(var(--l), 0.05);
+  text-align:center;
+  display:flex;justify-content:center;align-items:center;
+  font-family:'Inter',sans-serif;
+  font-weight:400;
+  font-size:14px;
+  line-height:1;
+  user-select:none;
+  /* 丝滑换色：只过渡 color，不触发布局重排 */
+  transition: color 0.65s cubic-bezier(0.4,0,0.2,1);
+}
+#main.dragging .cell{ transition-duration: 0.12s; }
+
+/* 顶部标题 */
+.header{
+  position:absolute;top:0;left:0;right:0;z-index:10;
+  display:flex;justify-content:space-between;align-items:center;
+  padding:18px 24px;
+  pointer-events:none;
+}
+.header-left{display:flex;align-items:center;gap:12px}
+.logo{width:32px;height:32px;border-radius:8px;background:#fff;color:#000;display:grid;place-items:center;font-weight:800;font-size:14px}
+.header h1{font-size:13px;letter-spacing:0.14em;text-transform:uppercase;opacity:0.9}
+.header p{font-size:11px;opacity:0.45;margin-top:2px;letter-spacing:0.04em}
+.badge{font-size:11px;padding:6px 10px;border-radius:999px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.1);backdrop-filter:blur(12px)}
+
+/* 控制面板 */
+.panel{
+  position:absolute;left:16px;bottom:16px;z-index:10;
+  width:340px;max-width:calc(100vw - 32px);
+  background:var(--panel-bg);
+  border:1px solid var(--border);
+  border-radius:16px;
+  backdrop-filter:blur(20px) saturate(1.4);
+  box-shadow:0 20px 60px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.06);
+  overflow:hidden;
+}
+.panel-head{
+  display:flex;justify-content:space-between;align-items:center;
+  padding:14px 16px 12px;
+  border-bottom:1px solid rgba(255,255,255,0.06);
+}
+.panel-head h2{font-size:12px;letter-spacing:0.1em;text-transform:uppercase;opacity:0.9}
+.panel-head button{
+  width:28px;height:28px;border-radius:8px;border:1px solid rgba(255,255,255,0.08);
+  background:rgba(255,255,255,0.06);color:#fff;cursor:pointer;display:grid;place-items:center;
+}
+.panel-body{padding:14px 16px 16px;display:flex;flex-direction:column;gap:14px;max-height:62vh;overflow:auto}
+.panel-body::-webkit-scrollbar{width:4px}
+.panel-body::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.15);border-radius:999px}
+.row{display:flex;flex-direction:column;gap:6px}
+.row label{font-size:11px;letter-spacing:0.08em;text-transform:uppercase;opacity:0.55}
+.row input[type="text"]{
+  width:100%;padding:10px 12px;border-radius:10px;
+  background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.08);
+  color:#fff;outline:none;font-size:13px;
+}
+.row input[type="text"]:focus{border-color:rgba(255,255,255,0.18);background:rgba(255,255,255,0.08)}
+.inline{display:flex;gap:10px}
+.inline .row{flex:1}
+.range-wrap{display:flex;align-items:center;gap:10px}
+.range-wrap input[type="range"]{flex:1;accent-color:#fff;height:4px}
+.range-val{font-family:'JetBrains Mono',monospace;font-size:11px;min-width:36px;text-align:right;opacity:0.7}
+.toggle{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.08)}
+.toggle span{font-size:12px;opacity:0.8}
+.switch{position:relative;width:38px;height:22px;background:rgba(255,255,255,0.15);border-radius:999px;cursor:pointer;transition:.2s}
+.switch i{position:absolute;top:2px;left:2px;width:18px;height:18px;background:#fff;border-radius:50%;transition:.2s;box-shadow:0 2px 8px rgba(0,0,0,0.3)}
+.switch.on{background:#fff}
+.switch.on i{transform:translateX(16px);background:#000}
+.colors{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.color-item{display:flex;flex-direction:column;gap:6px;align-items:center}
+.color-item input[type="color"]{width:100%;height:36px;border-radius:10px;border:1px solid rgba(255,255,255,0.1);background:transparent;padding:2px;cursor:pointer}
+.color-item span{font-size:10px;opacity:0.5}
+.palette-count{display:flex;align-items:center;gap:8px}
+.palette-count input{flex:1;accent-color:#fff}
+/* 新增：快捷换色 + RGB */
+.swatches{display:flex;flex-wrap:wrap;gap:8px}
+.swatch{width:32px;height:32px;border-radius:999px;border:2px solid rgba(255,255,255,0.12);cursor:pointer;position:relative;transition:transform .15s, border-color .15s, box-shadow .15s}
+.swatch:hover{transform:scale(1.08);border-color:rgba(255,255,255,0.3)}
+.swatch.active{border-color:#fff;box-shadow:0 0 0 2px rgba(255,255,255,0.35), 0 4px 16px rgba(0,0,0,0.4)}
+.swatch.rainbow{background:conic-gradient(from 0deg, #ff0040, #ff8a00, #ffd600, #00e676, #00bfff, #7c4dff, #ff0040)}
+.btn{flex:1;padding:8px 10px;border-radius:10px;border:1px solid rgba(255,255,255,0.1);background:rgba(255,255,255,0.07);color:#fff;font-size:12px;cursor:pointer;transition:.15s}
+.btn:hover{background:rgba(255,255,255,0.12);border-color:rgba(255,255,255,0.18)}
+.btn.primary{background:#fff;color:#000;border-color:#fff;font-weight:600}
+.btn.primary:hover{background:#eaeaea}
+.rgb-grid{display:flex;flex-direction:column;gap:8px}
+.rgb-item{display:flex;align-items:center;gap:8px}
+.rgb-item span{width:14px;font-size:11px;font-weight:700;opacity:0.7;text-align:center}
+.rgb-item input[type="range"]{flex:1;accent-color:#fff;height:4px}
+.rgb-item input[type="number"]{width:56px;padding:6px 6px;border-radius:8px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.08);color:#fff;font-size:12px;text-align:center;outline:none}
+.rgb-item input[type="number"]:focus{border-color:rgba(255,255,255,0.18)}
+.rgb-preview-row{display:flex;align-items:center;gap:10px;margin-top:2px}
+.rgb-preview{width:28px;height:28px;border-radius:8px;border:1px solid rgba(255,255,255,0.15);box-shadow:inset 0 1px 0 rgba(255,255,255,0.2)}
+.rgb-hex{font-family:'JetBrains Mono',monospace;font-size:12px;opacity:0.7;min-width:72px}
+.hint{font-size:11px;line-height:1.5;opacity:0.4;padding:8px 10px;background:rgba(255,255,255,0.04);border-radius:10px;border:1px dashed rgba(255,255,255,0.08)}
+.panel.collapsed .panel-body{display:none}
+.panel.collapsed{width:auto}
+@media(max-width:640px){
+  .header{padding:14px 16px}
+  .panel{left:12px;right:12px;width:auto;bottom:12px}
+}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="main"></div>
+
+  <div class="header">
+    <div class="header-left">
+      <div class="logo">W</div>
+      <div>
+        <h1>Text Wave — Originkit</h1>
+        <p>Using component defaults · Single HTML Replica</p>
+      </div>
+    </div>
+    <div class="badge" id="stats">0 × 0 · 0 cells</div>
+  </div>
+
+  <div class="panel" id="panel">
+    <div class="panel-head">
+      <h2>Controls</h2>
+      <button id="togglePanel" title="折叠">−</button>
+    </div>
+    <div class="panel-body">
+      <div class="row">
+        <label>Grid Text</label>
+        <input type="text" id="gridText" value="Text Wave" maxlength="32" spellcheck="false">
+      </div>
+
+      <div class="inline">
+        <div class="row">
+          <label>Speed <span id="speedVal" class="range-val" style="opacity:0.6;margin-left:6px">61</span></label>
+          <div class="range-wrap">
+            <input type="range" id="speed" min="0" max="150" value="61">
+          </div>
+        </div>
+        <div class="row">
+          <label>Gap <span id="gapVal" class="range-val" style="opacity:0.6;margin-left:6px">10</span></label>
+          <div class="range-wrap">
+            <input type="range" id="gap" min="0" max="30" value="10">
+          </div>
+        </div>
+      </div>
+
+      <div class="inline">
+        <div class="row">
+          <label>Font Size <span id="fontVal" class="range-val" style="opacity:0.6;margin-left:6px">14</span></label>
+          <div class="range-wrap">
+            <input type="range" id="fontSize" min="10" max="28" value="14">
+          </div>
+        </div>
+        <div class="row">
+          <label>Background</label>
+          <input type="color" id="bgColor" value="#000000" style="height:36px;padding:2px;border-radius:10px;border:1px solid rgba(255,255,255,0.1);background:transparent;width:100%">
+        </div>
+      </div>
+
+      <div class="toggle">
+        <span>Reverse Direction</span>
+        <div class="switch on" id="reverseSwitch"><i></i></div>
+      </div>
+
+      <div class="row">
+        <label>快捷换色 · 点击一键切换</label>
+        <div class="swatches" id="swatches">
+          <div class="swatch active" data-color="#00E676" style="background:#00E676" title="#00E676"></div>
+          <div class="swatch" data-color="#22d3ee" style="background:#22d3ee" title="青色"></div>
+          <div class="swatch" data-color="#3b82f6" style="background:#3b82f6" title="蓝色"></div>
+          <div class="swatch" data-color="#a855f7" style="background:#a855f7" title="紫色"></div>
+          <div class="swatch" data-color="#ec4899" style="background:#ec4899" title="粉色"></div>
+          <div class="swatch" data-color="#ef4444" style="background:#ef4444" title="红色"></div>
+          <div class="swatch" data-color="#f97316" style="background:#f97316" title="橙色"></div>
+          <div class="swatch" data-color="#eab308" style="background:#eab308" title="黄色"></div>
+          <div class="swatch" data-color="#ffffff" style="background:#ffffff" title="白色"></div>
+          <div class="swatch rainbow" data-color="rainbow" title="彩虹渐变"></div>
+        </div>
+        <div style="display:flex;gap:8px;margin-top:2px">
+          <button class="btn" id="btnRandom">🎲 随机颜色</button>
+          <button class="btn" id="btnRainbow">🌈 彩虹渐变</button>
+        </div>
+      </div>
+
+      <div class="row">
+        <label>自定义 RGB</label>
+        <div class="rgb-grid">
+          <div class="rgb-item"><span style="color:#ff6b6b">R</span><input type="range" id="rRange" min="0" max="255" value="0"><input type="number" id="rNum" min="0" max="255" value="0"></div>
+          <div class="rgb-item"><span style="color:#51cf66">G</span><input type="range" id="gRange" min="0" max="255" value="230"><input type="number" id="gNum" min="0" max="255" value="230"></div>
+          <div class="rgb-item"><span style="color:#74c0fc">B</span><input type="range" id="bRange" min="0" max="255" value="118"><input type="number" id="bNum" min="0" max="255" value="118"></div>
+          <div class="rgb-preview-row">
+            <div class="rgb-preview" id="rgbPreview" style="background:#00E676"></div>
+            <span class="rgb-hex" id="rgbHex">#00E676</span>
+            <button class="btn primary" id="btnApplyRgb" style="margin-left:auto">应用此颜色</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="row">
+        <label>Palette Count <span id="countVal" class="range-val" style="opacity:0.6;margin-left:6px">1</span></label>
+        <div class="palette-count">
+          <input type="range" id="paletteCount" min="1" max="5" value="1">
+        </div>
+      </div>
+
+      <div class="row">
+        <label>Palette Colors</label>
+        <div class="colors" id="colors">
+          <div class="color-item"><input type="color" value="#00E676" data-idx="1"><span>C1</span></div>
+          <div class="color-item"><input type="color" value="#22c55e" data-idx="2"><span>C2</span></div>
+          <div class="color-item"><input type="color" value="#16a34a" data-idx="3"><span>C3</span></div>
+          <div class="color-item"><input type="color" value="#15803d" data-idx="4"><span>C4</span></div>
+          <div class="color-item"><input type="color" value="#4ade80" data-idx="5"><span>C5</span></div>
+        </div>
+      </div>
+
+      <div class="hint">
+        波形公式：<code style="font-family:'JetBrains Mono',monospace">sin(absX / cos(sin(absY*2+60)*2.5)*3 - t*speed/350)</code><br>
+        透明度 = max(l, 0.05) · 颜色按列插值。拖动上方滑杆实时预览。
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// 原始逻辑 1:1 复刻
+const stage = document.getElementById('main');
+const container = document.getElementById('stage');
+const stats = document.getElementById('stats');
+
+let state = {
+  speed: 61,
+  reverse: true,
+  gap: 10,
+  fontSize: 14,
+  backgroundColor: '#000000',
+  gridText: 'Text Wave',
+  paletteCount: 1,
+  colors: ['#00E676','#22c55e','#16a34a','#15803d','#4ade80']
+};
+
+function parseColor(input){
+  if(!input) return {r:255,g:255,b:255};
+  const s=input.trim();
+  if(s[0]==='#'){
+    let h=s.slice(1);
+    if(h.length===3) h=h.split('').map(c=>c+c).join('');
+    const n=parseInt(h.slice(0,6),16);
+    return {r:(n>>16)&255,g:(n>>8)&255,b:n&255};
+  }
+  const m=s.match(/rgba?\(([^)]+)\)/i);
+  if(m){ const p=m[1].split(',').map(v=>parseFloat(v)); return {r:p[0]||0,g:p[1]||0,b:p[2]||0} }
+  return {r:255,g:255,b:255};
+}
+function paletteAt(colors,p){
+  if(colors.length===0) return 'rgb(255,255,255)';
+  if(colors.length===1) return colors[0];
+  const scaled=Math.max(0,Math.min(1,p))*(colors.length-1);
+  const i=Math.floor(scaled), f=scaled-i;
+  const a=parseColor(colors[i]), b=parseColor(colors[Math.min(i+1,colors.length-1)]);
+  return `rgb(${Math.round(a.r+(b.r-a.r)*f)}, ${Math.round(a.g+(b.g-a.g)*f)}, ${Math.round(a.b+(b.b-a.b)*f)})`;
+}
+
+let dims={w:0,h:0};
+let raf=null, time=0, lastFrame=0;
+let currentCols=0, currentRows=0;
+
+function getTileSize(){ return Math.max(state.fontSize,10) + state.gap; }
+
+function buildGrid(){
+  const tileSize=getTileSize();
+  const w=container.clientWidth, h=container.clientHeight;
+  dims={w,h};
+  const colsBase=Math.max(1,Math.ceil(w/tileSize));
+  const cols=colsBase + (colsBase%2===1?1:0);
+  const rows=Math.max(1,Math.ceil(h/tileSize));
+  const n=cols*rows;
+  currentCols=cols; currentRows=rows;
+
+  // palette
+  const palette=state.colors.slice(0,state.paletteCount);
+
+  // 更新容器样式
+  container.style.backgroundColor=state.backgroundColor;
+  stage.style.width=(cols*tileSize)+'px';
+  stage.style.height=(rows*tileSize)+'px';
+  stage.style.setProperty('--speed-factor', String(state.speed/25));
+
+  // 动态注入 tile 尺寸样式
+  let styleEl=document.getElementById('dynamic-tile');
+  if(!styleEl){ styleEl=document.createElement('style'); styleEl.id='dynamic-tile'; document.head.appendChild(styleEl); }
+  styleEl.textContent=`.cell{width:${tileSize}px;height:${tileSize}px;font-size:${state.fontSize}px;letter-spacing:0px}`;
+
+  // 生成 DOM（仅布局变化时重建）
+  stage.innerHTML='';
+  const frag=document.createDocumentFragment();
+  const text=state.gridText||' ';
+  for(let i=0;i<n;i++){
+    const x=(i%cols)*tileSize;
+    const y=Math.floor(i/cols)*tileSize;
+    const xRatio=((i+1)%cols)/(cols+1);
+    const yRatio=(rows-Math.floor(i/cols))/rows;
+    const col=i%cols;
+    const t=cols>1?col/(cols-1):0;
+    const baseColor=paletteAt(palette,t);
+    const ch=text[i % Math.max(1,text.length)];
+
+    const el=document.createElement('div');
+    el.className='cell';
+    el.style.left=x+'px';
+    el.style.top=y+'px';
+    el.style.setProperty('--x', xRatio);
+    el.style.setProperty('--y', yRatio);
+    el.style.setProperty('--base-color', baseColor);
+    el.textContent=ch;
+    frag.appendChild(el);
+  }
+  stage.appendChild(frag);
+  stats.textContent=`${cols} × ${rows} · ${n} cells · ${tileSize}px`;
+}
+
+// 无缝换色：不重建 DOM，只更新 --base-color，靠 CSS transition 丝滑渐变
+function updateColorsSeamless(){
+  if(!stage.children.length || !currentCols) { buildGrid(); return; }
+  const palette=state.colors.slice(0,state.paletteCount);
+  const cols=currentCols;
+  const cells=stage.children;
+  // 批量更新，利用浏览器合成层，零布局抖动
+  for(let i=0;i<cells.length;i++){
+    const col=i % cols;
+    const t=cols>1?col/(cols-1):0;
+    cells[i].style.setProperty('--base-color', paletteAt(palette, t));
+  }
+}
+
+function loop(ts){
+  const frameInterval=1000/30;
+  if(!lastFrame || ts-lastFrame>=frameInterval){
+    const dir=state.reverse?-1:1;
+    time=(time+10*dir)%86400000;
+    stage.style.setProperty('--t', String(time));
+    lastFrame=ts;
+  }
+  raf=requestAnimationFrame(loop);
+}
+
+// —— 颜色工具 ——
+function rgbToHex(r,g,b){ return '#'+[r,g,b].map(v=>Math.max(0,Math.min(255,parseInt(v)||0)).toString(16).padStart(2,'0')).join(''); }
+function hexToRgb(hex){
+  let h=hex.replace('#',''); if(h.length===3) h=h.split('').map(c=>c+c).join('');
+  const n=parseInt(h,16); return {r:(n>>16)&255,g:(n>>8)&255,b:n&255};
+}
+function syncRgbFromHex(hex){
+  const {r,g,b}=hexToRgb(hex);
+  ['r','g','b'].forEach(k=>{
+    const v={r,g,b}[k];
+    document.getElementById(k+'Range').value=v;
+    document.getElementById(k+'Num').value=v;
+  });
+  document.getElementById('rgbPreview').style.background=hex;
+  document.getElementById('rgbHex').textContent=hex.toUpperCase();
+}
+function updateRgbPreview(){
+  const r=document.getElementById('rRange').value, g=document.getElementById('gRange').value, b=document.getElementById('bRange').value;
+  const hex=rgbToHex(r,g,b);
+  document.getElementById('rgbPreview').style.background=hex;
+  document.getElementById('rgbHex').textContent=hex.toUpperCase();
+}
+function setActiveSwatch(key){
+  document.querySelectorAll('.swatch').forEach(s=>{
+    s.classList.toggle('active', s.dataset.color.toLowerCase()===String(key).toLowerCase());
+  });
+}
+function applySingleColor(hex){
+  state.paletteCount=1;
+  state.colors[0]=hex;
+  document.getElementById('paletteCount').value=1;
+  document.getElementById('countVal').textContent='1';
+  document.querySelectorAll('#colors input[type="color"]').forEach((inp,i)=>{ if(i===0) inp.value=hex; });
+  syncRgbFromHex(hex);
+  setActiveSwatch(hex);
+  updateColorsSeamless(); updateColorOpacity();
+}
+function applyRainbowPalette(){
+  const rainbow=['#ff0040','#ff8a00','#ffd600','#00e676','#7c4dff'];
+  state.paletteCount=5;
+  state.colors=[...rainbow];
+  document.getElementById('paletteCount').value=5;
+  document.getElementById('countVal').textContent='5';
+  document.querySelectorAll('#colors input[type="color"]').forEach((inp,i)=> inp.value=rainbow[i]);
+  syncRgbFromHex(rainbow[0]);
+  setActiveSwatch('rainbow');
+  updateColorsSeamless(); updateColorOpacity();
+}
+function randomHex(){ return '#'+Math.floor(Math.random()*0xffffff).toString(16).padStart(6,'0'); }
+
+// 事件绑定
+function bind(){
+  const $=id=>document.getElementById(id);
+  $('gridText').addEventListener('input', e=>{ state.gridText=e.target.value||' '; buildGrid(); });
+  $('speed').addEventListener('input', e=>{ state.speed=parseInt(e.target.value); $('speedVal').textContent=state.speed; stage.style.setProperty('--speed-factor', String(state.speed/25)); });
+  $('gap').addEventListener('input', e=>{ state.gap=parseInt(e.target.value); $('gapVal').textContent=state.gap; buildGrid(); });
+  $('fontSize').addEventListener('input', e=>{ state.fontSize=parseInt(e.target.value); $('fontVal').textContent=state.fontSize; buildGrid(); });
+  $('bgColor').addEventListener('input', e=>{ state.backgroundColor=e.target.value; container.style.backgroundColor=state.backgroundColor; });
+  $('paletteCount').addEventListener('input', e=>{ state.paletteCount=parseInt(e.target.value); $('countVal').textContent=state.paletteCount; updateColorsSeamless(); updateColorOpacity(); });
+  document.querySelectorAll('#colors input[type="color"]').forEach(inp=>{
+    inp.addEventListener('input', e=>{
+      const idx=parseInt(e.target.dataset.idx)-1;
+      state.colors[idx]=e.target.value;
+      if(state.paletteCount===1 && idx===0) syncRgbFromHex(e.target.value);
+      updateColorsSeamless();
+    });
+  });
+  // 快捷换色
+  document.querySelectorAll('.swatch').forEach(s=>{
+    s.addEventListener('click', ()=>{
+      const c=s.dataset.color;
+      if(c==='rainbow') applyRainbowPalette();
+      else applySingleColor(c);
+    });
+  });
+  $('btnRandom').addEventListener('click', ()=> applySingleColor(randomHex()));
+  $('btnRainbow').addEventListener('click', ()=> applyRainbowPalette());
+  // RGB 滑杆 <-> 数字框 双向同步 + 实时丝滑预览
+  let rgbLiveTimer=null;
+  function livePreviewRgb(){
+    const hex=document.getElementById('rgbHex').textContent;
+    // 临时单色预览，不改 paletteCount，仅做视觉跟手
+    stage.classList.add('dragging');
+    state.colors[0]=hex;
+    if(state.paletteCount!==1){
+      state.paletteCount=1;
+      $('paletteCount').value=1; $('countVal').textContent='1'; updateColorOpacity();
+    }
+    updateColorsSeamless();
+    clearTimeout(rgbLiveTimer);
+    rgbLiveTimer=setTimeout(()=> stage.classList.remove('dragging'), 300);
+  }
+  ['r','g','b'].forEach(k=>{
+    $(k+'Range').addEventListener('input', e=>{
+      $(k+'Num').value=e.target.value; updateRgbPreview(); livePreviewRgb();
+    });
+    $(k+'Range').addEventListener('change', ()=> stage.classList.remove('dragging'));
+    $(k+'Num').addEventListener('input', e=>{
+      let v=Math.max(0,Math.min(255,parseInt(e.target.value)||0)); $(k+'Range').value=v; updateRgbPreview(); livePreviewRgb();
+    });
+  });
+  $('btnApplyRgb').addEventListener('click', ()=>{
+    const hex=document.getElementById('rgbHex').textContent;
+    stage.classList.remove('dragging');
+    applySingleColor(hex);
+  });
+  const sw=$('reverseSwitch');
+  sw.addEventListener('click', ()=>{
+    state.reverse=!state.reverse;
+    sw.classList.toggle('on', state.reverse);
+  });
+  $('togglePanel').addEventListener('click', ()=>{
+    const p=document.getElementById('panel');
+    p.classList.toggle('collapsed');
+    $('togglePanel').textContent=p.classList.contains('collapsed')?'+':'−';
+  });
+  // 响应式
+  const ro=new ResizeObserver(()=>buildGrid());
+  ro.observe(container);
+  document.addEventListener('visibilitychange', ()=>{
+    if(document.hidden){ cancelAnimationFrame(raf); } else { lastFrame=0; raf=requestAnimationFrame(loop); }
+  });
+}
+function updateColorOpacity(){
+  document.querySelectorAll('#colors .color-item').forEach((el,i)=>{
+    el.style.opacity=i < state.paletteCount ? '1' : '0.25';
+    el.style.pointerEvents=i < state.paletteCount ? 'auto' : 'none';
+  });
+}
+
+bind();
+syncRgbFromHex(state.colors[0]);
+updateColorOpacity();
+buildGrid();
+raf=requestAnimationFrame(loop);
+
+// 快捷键：空格暂停
+let paused=false;
+window.addEventListener('keydown', e=>{
+  if(e.code==='Space'){ e.preventDefault(); paused=!paused; if(paused) cancelAnimationFrame(raf); else raf=requestAnimationFrame(loop); }
+});
+</script>
+</body>
+</html>
