@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>网页灵感集</title>
+<style>
+  :root {
+    --bg: #f6f4ef;
+    --ink: #1c1b19;
+    --muted: #8a857c;
+    --line: #ddd8cd;
+    --accent: #c8552b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    padding: 64px 24px;
+  }
+  main { max-width: 760px; margin: 0 auto; }
+  header { border-bottom: 1px solid var(--line); padding-bottom: 20px; margin-bottom: 32px; }
+  h1 {
+    font-size: 36px;
+    letter-spacing: 2px;
+    margin: 0 0 8px;
+    font-weight: 600;
+  }
+  .sub { color: var(--muted); font-size: 14px; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li a {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 16px;
+    padding: 16px 4px;
+    border-bottom: 1px solid var(--line);
+    color: inherit;
+    text-decoration: none;
+    transition: color .15s, padding-left .15s;
+  }
+  li a:hover { color: var(--accent); padding-left: 10px; }
+  .name { font-size: 17px; }
+  .path { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .status { color: var(--muted); padding: 20px 4px; font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>网页灵感集</h1>
+    <div class="sub">零散的 HTML 实验与设计灵感，随时更新</div>
+  </header>
+  <ul id="list"></ul>
+  <div class="status" id="status">正在加载…</div>
+</main>
+<script>
+  const OWNER = "ZoneYottaZenith";
+  const REPO = "web-idea-html";
+  const list = document.getElementById("list");
+  const status = document.getElementById("status");
+
+  // 从仓库目录树里自动找出所有 HTML 文件，新增文件后无需改这个页面
+  fetch(`https://api.github.com/repos/${OWNER}/${REPO}/git/trees/main?recursive=1`)
+    .then((res) => { if (!res.ok) throw new Error(res.status); return res.json(); })
+    .then((data) => {
+      const files = (data.tree || [])
+        .filter((item) => item.type === "blob" && /\.html?$/i.test(item.path) && item.path !== "index.html")
+        .sort((a, b) => a.path.localeCompare(b.path, "zh"));
+      if (!files.length) { status.textContent = "还没有作品，先放一个吧。"; return; }
+      status.remove();
+      for (const file of files) {
+        const url = file.path.split("/").map(encodeURIComponent).join("/");
+        const dir = file.path.includes("/") ? file.path.slice(0, file.path.lastIndexOf("/")) : "";
+        const name = file.path.slice(file.path.lastIndexOf("/") + 1).replace(/\.html?$/i, "");
+        const li = document.createElement("li");
+        const a = document.createElement("a");
+        a.href = url;
+        const title = document.createElement("span");
+        title.className = "name";
+        title.textContent = name;
+        const path = document.createElement("span");
+        path.className = "path";
+        path.textContent = dir || "根目录";
+        a.append(title, path);
+        li.append(a);
+        list.append(li);
+      }
+    })
+    .catch(() => { status.textContent = "目录加载失败，可直接访问文件路径。"; });
+</script>
+</body>
+</html>
