@@ -47,13 +47,28 @@
   .folder-name { font-size: 16px; font-weight: 600; letter-spacing: .5px; transition: color .15s; }
   summary:hover .folder-name { color: var(--accent); }
   .count { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
-  ul { list-style: none; margin: 0; padding: 0; }
+  ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    max-height: 312px; /* 约 6 行，作品再多也只在组内滚动，不把整页撑长 */
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  /* 自定义滚动条：细轨道、透明底、圆角滑块。Chromium / Safari 走伪元素；Firefox 不认伪元素，退回标准细条上色 */
+  ul::-webkit-scrollbar { width: 6px; }
+  ul::-webkit-scrollbar-track { background: transparent; }
+  ul::-webkit-scrollbar-thumb { background: #d6cfc2; border-radius: 999px; }
+  ul::-webkit-scrollbar-thumb:hover { background: #bdb3a1; }
+  @supports not selector(::-webkit-scrollbar) {
+    ul { scrollbar-width: thin; scrollbar-color: #cfc7b9 transparent; }
+  }
   li a {
     display: flex;
     justify-content: space-between;
     align-items: baseline;
     gap: 16px;
-    padding: 14px 4px 14px 30px;
+    padding: 14px 10px 14px 30px;
     border-bottom: 1px solid var(--line);
     color: inherit;
     text-decoration: none;
