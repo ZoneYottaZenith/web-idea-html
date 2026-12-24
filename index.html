@@ -29,21 +29,39 @@
     font-weight: 600;
   }
   .sub { color: var(--muted); font-size: 14px; }
+  .group + .group { margin-top: 28px; }
+  summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 4px 12px;
+    border-bottom: 1px solid var(--line);
+    cursor: pointer;
+    user-select: none;
+    list-style: none;
+  }
+  summary::-webkit-details-marker { display: none; }
+  .chev { flex: none; color: var(--muted); transition: transform .2s ease; }
+  details[open] .chev { transform: rotate(90deg); }
+  .folder { flex: none; color: var(--accent); }
+  .folder-name { font-size: 16px; font-weight: 600; letter-spacing: .5px; transition: color .15s; }
+  summary:hover .folder-name { color: var(--accent); }
+  .count { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
   ul { list-style: none; margin: 0; padding: 0; }
   li a {
     display: flex;
     justify-content: space-between;
     align-items: baseline;
     gap: 16px;
-    padding: 16px 4px;
+    padding: 14px 4px 14px 30px;
     border-bottom: 1px solid var(--line);
     color: inherit;
     text-decoration: none;
     transition: color .15s, padding-left .15s;
   }
-  li a:hover { color: var(--accent); padding-left: 10px; }
-  .name { font-size: 17px; }
-  .path { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  li a:hover { color: var(--accent); padding-left: 38px; }
+  .name { font-size: 17px; overflow-wrap: anywhere; }
+  .go { color: var(--muted); font-size: 13px; white-space: nowrap; }
   .status { color: var(--muted); padding: 20px 4px; font-size: 14px; }
 </style>
 </head>
@@ -53,12 +71,16 @@
     <h1>网页灵感集</h1>
     <div class="sub">零散的 HTML 实验与设计灵感，随时更新</div>
   </header>
-  <ul id="list"></ul>
+  <div id="list"></div>
   <div class="status" id="status">正在加载…</div>
 </main>
 <script>
   const list = document.getElementById("list");
   const status = document.getElementById("status");
+
+  // 箭头和文件夹图标用内联 SVG，页面仍是零依赖单文件
+  const ICON_CHEV = '<svg class="chev" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const ICON_FOLDER = '<svg class="folder" width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2.2h8.4A1.5 1.5 0 0 1 21 8.7v8.8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" fill="currentColor"/></svg>';
 
   // 清单由 .github/workflows/update-files.yml 在每次推送后自动生成
   fetch("./files.json?t=" + Date.now())
@@ -66,22 +88,55 @@
     .then((files) => {
       if (!files.length) { status.textContent = "还没有作品，先放一个吧。"; return; }
       status.remove();
+
+      // 按所在目录归组：根目录排最前，其余文件夹按名称排序
+      const groups = new Map();
       for (const filePath of files) {
-        const url = filePath.split("/").map(encodeURIComponent).join("/");
-        const dir = filePath.includes("/") ? filePath.slice(0, filePath.lastIndexOf("/")) : "";
-        const name = filePath.slice(filePath.lastIndexOf("/") + 1).replace(/\.html?$/i, "");
-        const li = document.createElement("li");
-        const a = document.createElement("a");
-        a.href = url;
-        const title = document.createElement("span");
-        title.className = "name";
-        title.textContent = name;
-        const path = document.createElement("span");
-        path.className = "path";
-        path.textContent = dir || "根目录";
-        a.append(title, path);
-        li.append(a);
-        list.append(li);
+        const cut = filePath.lastIndexOf("/");
+        const dir = cut === -1 ? "" : filePath.slice(0, cut);
+        if (!groups.has(dir)) groups.set(dir, []);
+        groups.get(dir).push({
+          name: filePath.slice(cut + 1).replace(/\.html?$/i, ""),
+          path: filePath
+        });
+      }
+      const dirs = [...groups.keys()].sort((a, b) =>
+        a === "" ? -1 : b === "" ? 1 : a.localeCompare(b, "zh-CN")
+      );
+
+      for (const dir of dirs) {
+        const items = groups.get(dir);
+        const details = document.createElement("details");
+        details.className = "group";
+        details.open = true;
+
+        const summary = document.createElement("summary");
+        summary.innerHTML = ICON_CHEV + ICON_FOLDER + '<span class="folder-name"></span><span class="count"></span>';
+        summary.querySelector(".folder-name").textContent = dir || "根目录";
+        summary.querySelector(".count").textContent = items.length + " 个作品";
+        details.append(summary);
+
+        const ul = document.createElement("ul");
+        for (const item of items) {
+          const li = document.createElement("li");
+          const a = document.createElement("a");
+          a.href = item.path.split("/").map(encodeURIComponent).join("/");
+          a.target = "_blank";
+          a.rel = "noopener";
+          a.title = "在新标签页打开";
+          const name = document.createElement("span");
+          name.className = "name";
+          name.textContent = item.name;
+          const go = document.createElement("span");
+          go.className = "go";
+          go.textContent = "↗";
+          go.setAttribute("aria-hidden", "true");
+          a.append(name, go);
+          li.append(a);
+          ul.append(li);
+        }
+        details.append(ul);
+        list.append(details);
       }
     })
     .catch(() => { status.textContent = "目录加载失败，可直接访问文件路径。"; });
