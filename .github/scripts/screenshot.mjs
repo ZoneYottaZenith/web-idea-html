@@ -3,8 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-// 宽度固定 1280、至少 800 高（16:10 首屏）；页面比一屏长时整页截取，不裁掉下半截内容。
-// 存到 previews/<原路径>.png
+// 固定按 1280×800（16:10）视口只截首屏，不截长图，存到 previews/<原路径>.png
 const ROOT = process.cwd();
 const OUT = path.join(ROOT, "previews");
 const VIEWPORT = { width: 1280, height: 800 };
@@ -61,7 +60,7 @@ try {
     try {
       await page.goto(pathToFileURL(path.join(ROOT, rel)).href, { waitUntil: "load", timeout: 30000 });
       await page.waitForTimeout(WAIT_MS);
-      await page.screenshot({ path: out, type: "png", fullPage: true });
+      await page.screenshot({ path: out, type: "png" }); // 只截视口首屏
       console.log("已截图: " + rel);
     } catch (err) {
       console.log("截图失败（跳过）: " + rel + " -> " + err.message);
