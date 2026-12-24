@@ -47,6 +47,7 @@
   .folder-name { font-size: 16px; font-weight: 600; letter-spacing: .5px; transition: color .15s; }
   summary:hover .folder-name { color: var(--accent); }
   .count { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
+
   ul {
     list-style: none;
     margin: 0;
@@ -63,20 +64,80 @@
   @supports not selector(::-webkit-scrollbar) {
     ul { scrollbar-width: thin; scrollbar-color: #cfc7b9 transparent; }
   }
+
+  /* 每行：行首 72×45 缩略图 + 标题链接，行高维持约 51px，缩略图不撑高行 */
+  li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    border-bottom: 1px solid var(--line);
+  }
+  .thumb {
+    flex: none;
+    width: 72px;
+    height: 45px;
+    margin: 0 0 0 4px;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    overflow: hidden;
+    background: #ece7dd;
+    cursor: zoom-in;
+    transition: border-color .15s, box-shadow .15s;
+  }
+  /* 缩略图框固定 72×45：整页长图按顶部封面显示，点开大图里再看完整全页 */
+  .thumb img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top center; }
+  .thumb:hover { border-color: #c9b8a3; box-shadow: 0 2px 8px rgba(28, 27, 25, .12); }
+  .thumb:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   li a {
+    flex: 1;
+    min-width: 0;
     display: flex;
     justify-content: space-between;
     align-items: baseline;
     gap: 16px;
-    padding: 14px 10px 14px 30px;
-    border-bottom: 1px solid var(--line);
+    padding: 14px 10px 14px 4px;
     color: inherit;
     text-decoration: none;
     transition: color .15s, padding-left .15s;
   }
-  li a:hover { color: var(--accent); padding-left: 38px; }
+  li a:hover { color: var(--accent); padding-left: 12px; }
+  li.no-thumb a { padding-left: 8px; }
+  li.no-thumb a:hover { padding-left: 16px; }
   .name { font-size: 17px; overflow-wrap: anywhere; }
   .go { color: var(--muted); font-size: 13px; white-space: nowrap; }
+
+  /* 点缩略图放大看原图：遮罩居中，图片等比缩放且不超屏，点图片外任意处关闭 */
+  .lightbox {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: rgba(18, 16, 13, .8);
+    opacity: 0;
+    transition: opacity .18s ease;
+    cursor: zoom-out;
+    outline: none;
+  }
+  .lightbox[hidden] { display: none; }
+  .lightbox.open { opacity: 1; }
+  .lightbox img {
+    display: block;
+    width: auto;
+    height: auto;
+    max-width: calc(100vw - 48px);
+    max-height: calc(100vh - 48px);
+    max-height: calc(100dvh - 48px);
+    object-fit: contain;
+    border-radius: 8px;
+    background: #f6f4ef;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, .45);
+    cursor: default;
+  }
+
   .status { color: var(--muted); padding: 20px 4px; font-size: 14px; }
 </style>
 </head>
@@ -89,13 +150,49 @@
   <div id="list"></div>
   <div class="status" id="status">正在加载…</div>
 </main>
+
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="页面预览图" tabindex="-1" hidden>
+  <img id="lightboxImg" alt="">
+</div>
+
 <script>
   const list = document.getElementById("list");
   const status = document.getElementById("status");
+  const lightbox = document.getElementById("lightbox");
+  const lightboxImg = document.getElementById("lightboxImg");
+  let lastFocus = null;
 
   // 箭头和文件夹图标用内联 SVG，页面仍是零依赖单文件
   const ICON_CHEV = '<svg class="chev" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const ICON_FOLDER = '<svg class="folder" width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2.2h8.4A1.5 1.5 0 0 1 21 8.7v8.8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" fill="currentColor"/></svg>';
+
+  function openLightbox(src, alt) {
+    lastFocus = document.activeElement;
+    lightboxImg.src = src;
+    lightboxImg.alt = alt;
+    lightbox.hidden = false;
+    document.documentElement.style.overflow = "hidden";
+    void lightbox.offsetWidth; // 先落一次布局，淡入过渡才会生效
+    lightbox.classList.add("open");
+    lightbox.focus();
+  }
+
+  function closeLightbox() {
+    if (lightbox.hidden) return;
+    lightbox.classList.remove("open");
+    lightbox.hidden = true;
+    document.documentElement.style.overflow = "";
+    lightboxImg.removeAttribute("src");
+    if (lastFocus && lastFocus.focus) lastFocus.focus();
+  }
+
+  // 只有点在图片本身以外（遮罩空白处）才关闭
+  lightbox.addEventListener("click", function (e) {
+    if (e.target !== lightboxImg) closeLightbox();
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") closeLightbox();
+  });
 
   // 清单由 .github/workflows/update-files.yml 在每次推送后自动生成
   fetch("./files.json?t=" + Date.now())
@@ -134,6 +231,28 @@
         const ul = document.createElement("ul");
         for (const item of items) {
           const li = document.createElement("li");
+          const previewUrl = "previews/" + item.path.split("/").map(encodeURIComponent).join("/") + ".png";
+
+          // 缩略图：只负责点开看大图；预览图还没生成时自动隐藏，不影响文字行
+          const thumb = document.createElement("button");
+          thumb.type = "button";
+          thumb.className = "thumb";
+          thumb.title = "查看预览图";
+          thumb.setAttribute("aria-label", "查看 " + item.name + " 的预览图");
+          const img = document.createElement("img");
+          img.loading = "lazy";
+          img.alt = "";
+          img.src = previewUrl;
+          img.addEventListener("error", function () {
+            thumb.remove();
+            li.classList.add("no-thumb");
+          });
+          thumb.append(img);
+          thumb.addEventListener("click", function () {
+            openLightbox(previewUrl, item.name + " 预览图");
+          });
+
+          // 标题链接保持原行为：在新标签页打开作品页
           const a = document.createElement("a");
           a.href = item.path.split("/").map(encodeURIComponent).join("/");
           a.target = "_blank";
@@ -147,7 +266,8 @@
           go.textContent = "↗";
           go.setAttribute("aria-hidden", "true");
           a.append(name, go);
-          li.append(a);
+
+          li.append(thumb, a);
           ul.append(li);
         }
         details.append(ul);

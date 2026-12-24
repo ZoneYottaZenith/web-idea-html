@@ -1,0 +1,51 @@
+name: 生成页面预览图
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "*.html"
+      - "**/*.html"
+      - ".github/workflows/previews.yml"
+      - ".github/scripts/screenshot.mjs"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: previews
+  cancel-in-progress: false
+
+jobs:
+  previews:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # 浏览器和中文字体只装在 GitHub 的临时云端环境里，不涉及任何人本地电脑
+      - name: 准备无头浏览器与中文字体
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-noto-cjk
+          npm install --no-save --no-audit --no-fund playwright
+          npx playwright install --with-deps chromium
+
+      - name: 给缺少预览图的作品截图
+        run: node .github/scripts/screenshot.mjs
+
+      - name: 有变化就提交预览图
+        run: |
+          if [ -n "$(git status --porcelain previews)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -A previews
+            git commit -m "自动更新页面预览图"
+            git push
+          else
+            echo "预览图没有变化"
+          fi
