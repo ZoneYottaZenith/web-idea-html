@@ -45,7 +45,8 @@ jobs:
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add -A previews
             git commit -m "自动更新页面预览图"
-            git push
+            git pull --rebase origin main
+            git push origin HEAD:main
           else
             echo "预览图没有变化"
           fi
